@@ -63,6 +63,9 @@ export interface Garment {
   currency?: Currency;
 }
 
+export const isPilotGarment = (garment?: Garment | null) =>
+  garment?.merchantUid === 'demo-merchant' && ['g1', 'g3'].includes(garment.id);
+
 export interface ProcessingResult {
   imageUrl: string;
   success: boolean;

@@ -1,3 +1,4 @@
+import { isPilotGarment } from './types';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -543,7 +544,7 @@ const App: React.FC = () => {
   };
 
   const handleGarmentContinue = () => {
-    if (customerProfile && customerProfile.credits <= 0) {
+    if (!isPilotGarment(selectedGarment) && customerProfile && customerProfile.credits <= 0) {
       setCustomerCreditsNotice('Bu urunu denemek icin kredi yuklemen gerekiyor.');
       setCustomerCreditsBackState(AppState.GARMENT_VIEW);
       setCurrentState(AppState.CUSTOMER_CREDITS);
@@ -839,7 +840,7 @@ const App: React.FC = () => {
   const handlePhotoSelected = (file: File) => {
     if (!selectedGarment) return;
 
-    const pilot = selectedGarment.merchantUid === 'demo-merchant' && ['g1', 'g3'].includes(selectedGarment.id);
+    const pilot = isPilotGarment(selectedGarment);
     if (pilot && !window.confirm(
       "Ücretsiz pilot • Günlük toplam 10 deneme\n\nFotoğrafınız ve ürün görseli, sanal deneme için Hugging Face üzerindeki herkese açık FASHN demo sunucusuna gönderilecek. Dosyalar geçici bağlantılarla erişilebilir olabilir. Mirrorly sonucu geçmişinize kaydetmez. Yalnızca paylaşma izniniz olan yetişkin fotoğraflarını kullanın.\n\nAktarımı onaylıyor musunuz?"
     )) return;

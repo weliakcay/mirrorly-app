@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Garment, MerchantPublicProfile } from '../types';
+import { isPilotGarment, Garment, MerchantPublicProfile } from '../types';
 import { ArrowLeft, ChevronRight, Grid3X3, Heart, Home, Sparkles, X } from 'lucide-react';
 import { formatPrice } from '../utils/currency';
 import { useTranslation } from 'react-i18next';
@@ -170,7 +170,7 @@ const GarmentView: React.FC<GarmentViewProps> = ({
             </button>
 
             {/* Credits Block */}
-            {isCustomerLoggedIn && (
+            {isCustomerLoggedIn && !isPilotGarment(garment) && (
               <button
                 onClick={onOpenCredits}
                 className={`w-full rounded-[1.35rem] px-4 py-4 text-left border transition-all ${
