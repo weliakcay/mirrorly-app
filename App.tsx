@@ -839,15 +839,19 @@ const App: React.FC = () => {
   const handlePhotoSelected = (file: File) => {
     if (!selectedGarment) return;
 
+    const pilot = selectedGarment.merchantUid === 'demo-merchant' && ['g1', 'g3'].includes(selectedGarment.id);
+    if (pilot && !window.confirm(
+      "Ücretsiz pilot • Günlük toplam 10 deneme\n\nFotoğrafınız ve ürün görseli, sanal deneme için Hugging Face üzerindeki herkese açık FASHN demo sunucusuna gönderilecek. Dosyalar geçici bağlantılarla erişilebilir olabilir. Mirrorly sonucu geçmişinize kaydetmez. Yalnızca paylaşma izniniz olan yetişkin fotoğraflarını kullanın.\n\nAktarımı onaylıyor musunuz?"
+    )) return;
     setUserPhoto(file);
     setCurrentState(AppState.PROCESSING);
 
     setTimeout(() => {
-      processImageFile(file);
+      processImageFile(file, pilot);
     }, 350);
   };
 
-  const processImageFile = async (file: File) => {
+  const processImageFile = async (file: File, pilot: boolean) => {
     if (!selectedGarment) return;
 
     try {
@@ -863,7 +867,8 @@ const App: React.FC = () => {
             selectedGarment.name,
             customerProfile?.uid,
             customerProfile ? await getCurrentCustomerIdToken() : undefined,
-            selectedGarment.merchantUid
+            selectedGarment.merchantUid,
+            pilot
           );
 
           setResult(apiResult);
@@ -873,7 +878,7 @@ const App: React.FC = () => {
             trackTryOnCompleted(selectedGarment.id, apiResult.success);
           }
 
-          if (!apiResult.success || !apiResult.imageUrl) {
+          if (pilot || !apiResult.success || !apiResult.imageUrl) {
             return;
           }
 

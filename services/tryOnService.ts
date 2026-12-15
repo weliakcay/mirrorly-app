@@ -207,7 +207,8 @@ export const generateTryOnImage = async (
   garmentName: string,
   customerUid?: string,
   customerAuthToken?: string,
-  merchantUid?: string
+  merchantUid?: string,
+  fashnConsent = false
 ): Promise<ProcessingResult> => {
   try {
     const optimizedPhoto = await resizeImage(userPhotoBase64);
@@ -227,6 +228,7 @@ export const generateTryOnImage = async (
         customerUid,
         customerAuthToken,
         merchantUid,
+        fashnConsent,
       }),
       signal: controller.signal,
     });
@@ -244,7 +246,7 @@ export const generateTryOnImage = async (
       }
     }
     if (!payload) {
-      if (!ENABLE_DEMO_TRYON_FALLBACK) {
+      if (fashnConsent || !ENABLE_DEMO_TRYON_FALLBACK) {
         return {
           success: false,
           imageUrl: "",
@@ -268,7 +270,7 @@ export const generateTryOnImage = async (
 
     if (!response.ok || payload.success === false) {
       if (
-        ENABLE_DEMO_TRYON_FALLBACK &&
+        !fashnConsent && ENABLE_DEMO_TRYON_FALLBACK &&
         shouldFallbackToDemo(response.status, payload.message)
       ) {
         const demoImageUrl = await createDemoPreviewImage(
@@ -297,7 +299,7 @@ export const generateTryOnImage = async (
       mode: "live",
     };
   } catch (error: any) {
-    if (!ENABLE_DEMO_TRYON_FALLBACK) {
+    if (fashnConsent || !ENABLE_DEMO_TRYON_FALLBACK) {
       if (error?.name === "AbortError") {
         return {
           success: false,

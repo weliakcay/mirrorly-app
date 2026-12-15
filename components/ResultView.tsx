@@ -137,7 +137,7 @@ const ResultView: React.FC<ResultViewProps> = ({
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = objectUrl;
-      link.download = `mirrorly-${garment.name.replace(/\s+/g, '-').toLowerCase()}-tryon.png`;
+      link.download = `mirrorly-${garment.name.replace(/\s+/g, '-').toLowerCase()}-tryon.${blob.type === "image/webp" ? "webp" : "png"}`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -162,7 +162,7 @@ const ResultView: React.FC<ResultViewProps> = ({
       }
 
       const blob = await response.blob();
-      const file = new File([blob], 'mirrorly-tryon.png', { type: 'image/png' });
+      const file = new File([blob], blob.type === 'image/webp' ? 'mirrorly-tryon.webp' : 'mirrorly-tryon.png', { type: blob.type || 'image/png' });
 
       await navigator.share({
         title: `${garment.name} - Mirrorly`,
@@ -175,6 +175,10 @@ const ResultView: React.FC<ResultViewProps> = ({
         return;
       }
 
+      if (result.imageUrl.startsWith("data:")) {
+        setShowShareModal(true);
+        return;
+      }
       try {
         await navigator.share({
           title: `${garment.name} - Mirrorly`,

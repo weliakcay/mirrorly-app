@@ -115,10 +115,24 @@ const kieFetch = async (path, init) => {
   if (!response.ok || !payload || payload.code !== 200) {
     const message =
       payload?.msg || payload?.errorMessage || `Kie.ai hatası (${response.status})`;
-    throw new Error(message);
+    throw Object.assign(new Error(message), { code: payload?.code || response.status });
   }
 
   return payload;
+};
+
+// Check the configured FLUX Pro price before sending any customer photo.
+export const hasTryOnBalance = async () => {
+  if (PRIMARY_CONFIG.model !== "flux-2/pro-image-to-image") return true;
+  const required = { "1K": 5, "2K": 7 }[PRIMARY_CONFIG.resolution];
+  if (!required) return true;
+  const { data } = await kieFetch("/api/v1/chat/credit", {
+    method: "GET",
+    signal: AbortSignal.timeout(5000),
+    cache: "no-store",
+  });
+  if (!Number.isFinite(data)) throw new Error("Invalid provider credit response");
+  return data >= required;
 };
 
 const kieUploadFetch = async (path, init) => {
@@ -269,6 +283,7 @@ export const generateTryOnWithKie = async ({
     const taskId = await createMarketTask(config, userImageUrl, garmentImageUrl, prompt);
     return pollMarketTask(taskId);
   } catch (error) {
+    if (Number(error.code) === 402) throw error;
     if (isGoogleBillingDisabledError(error)) {
       console.warn(`Kie market modeli kullanilamadi (${config.model}). Flux fallback deneniyor.`);
       return tryMarketFallback(userImageUrl, garmentImageUrl, prompt);

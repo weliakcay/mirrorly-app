@@ -1,5 +1,6 @@
+import { isPilot, tryFashn } from "./fashn.js";
 import { getAdminAuth, getAdminDb } from "./firebaseAdmin.js";
-import { generateTryOnWithKie, uploadBase64FileToKie } from "./kie.js";
+import { hasTryOnBalance, generateTryOnWithKie, uploadBase64FileToKie } from "./kie.js";
 
 const COLLECTION_PRIVATE_PROFILE = "merchant_profiles";
 const COLLECTION_CUSTOMER_PROFILE = "customer_profiles";
@@ -125,15 +126,15 @@ const refundMerchantCreditAtomic = async (merchantUid, creditCost, garmentId) =>
 // Gunluk Kie harcama tavani — maliyet-patlamasi / suistimal devre kesici. Atomik artir;
 // tavani asarsa false doner (istek reddedilir, Kie hic cagrilmaz). KIE_DAILY_CAP=0 → kapali.
 const KIE_DAILY_CAP = Number(process.env.KIE_DAILY_CAP || 1500);
-const checkAndIncrementDailyKieCap = async () => {
-  if (!Number.isFinite(KIE_DAILY_CAP) || KIE_DAILY_CAP <= 0) return true;
+const checkAndIncrementDailyCap = async (provider, limit) => {
+  if (!Number.isFinite(limit) || limit <= 0) return true;
   const db = getAdminDb();
   const dateKey = new Date().toISOString().slice(0, 10); // YYYY-MM-DD (UTC)
-  const ref = db.collection("system_usage").doc(`kie_${dateKey}`);
+  const ref = db.collection("system_usage").doc(`${provider}_${dateKey}`);
   return db.runTransaction(async (t) => {
     const snap = await t.get(ref);
     const count = snap.exists && typeof snap.data()?.count === "number" ? snap.data().count : 0;
-    if (count >= KIE_DAILY_CAP) return false;
+    if (count >= limit) return false;
     t.set(ref, { count: count + 1, date: dateKey, updatedAt: Date.now() }, { merge: true });
     return true;
   });
@@ -186,6 +187,16 @@ const normalizeGarmentImage = async (garment) => {
     cleanup: async () => {},
   };
 };
+
+const providerUnavailable = () => ({
+  status: 503,
+  body: {
+    success: false,
+    imageUrl: "",
+    code: "TRY_ON_PROVIDER_UNAVAILABLE",
+    message: "Sanal deneme hizmeti şu anda kullanılamıyor. Kişisel kredi yüklemenize gerek yok. Lütfen daha sonra tekrar deneyin.",
+  },
+});
 
 export const handleTryOnRequest = async (payload) => {
   try {
@@ -260,6 +271,26 @@ export const handleTryOnRequest = async (payload) => {
       };
     }
 
+    if (isPilot(garment.merchantUid, garment.id)) {
+      const fail = (status, message) => ({ status, body: { success: false, imageUrl: "", message } });
+      if (payload.fashnConsent !== true) {
+        return fail(400, "Fotoğraf aktarımı için onay gerekiyor. Sayfayı yenileyin.");
+      }
+      if (!userPhotoDataUrl.startsWith("data:image/jpeg;base64,") || userPhotoDataUrl.length > 2400000) {
+        return fail(400, "Fotoğraf okunamadı. Lütfen daha küçük bir JPEG seçin.");
+      }
+      if (!(await checkAndIncrementDailyCap("fashn", 10))) {
+        return fail(429, "Bugünkü 10 demo denemesi kullanıldı. Lütfen yarın tekrar deneyin.");
+      }
+      try {
+        const imageUrl = await tryFashn(userPhotoDataUrl, garment);
+        return { status: 200, body: { success: true, imageUrl, creditCost: 0 } };
+      } catch {
+        return fail(503, "Ücretsiz deneme sunucusu şu anda yanıt veremiyor. Lütfen daha sonra tekrar deneyin.");
+      }
+    }
+    if (payload.fashnConsent) return providerUnavailable();
+
     const merchant = await getMerchantPrivateProfile(garment.merchantUid);
     if (!merchant) {
       return {
@@ -299,8 +330,18 @@ export const handleTryOnRequest = async (payload) => {
       return { status: 402, body: insufficientBody };
     }
 
+    try {
+      if (!(await hasTryOnBalance())) {
+        console.warn("Try-on: insufficient provider balance");
+        return providerUnavailable();
+      }
+    } catch {
+      console.error("Try-on: provider balance check failed");
+      return providerUnavailable();
+    }
+
     // Gunluk Kie harcama tavani — maliyet-patlamasi / suistimal devre kesici.
-    const capOk = await checkAndIncrementDailyKieCap();
+    const capOk = await checkAndIncrementDailyCap("kie", KIE_DAILY_CAP);
     if (!capOk) {
       return {
         status: 429,
@@ -323,14 +364,15 @@ export const handleTryOnRequest = async (payload) => {
       throw reserveError;
     }
 
-    const userImageUrl = await uploadDataUrlToKie({
-      dataUrl: userPhotoDataUrl,
-      uploadPath: `mirrorly-temp/try-on/${garment.merchantUid}`,
-      fileName: `${Date.now()}_${sanitizeFilename(garmentId)}.png`,
-    });
-    const garmentTemp = await normalizeGarmentImage(garment);
-
+    let garmentTemp;
     try {
+      const userImageUrl = await uploadDataUrlToKie({
+        dataUrl: userPhotoDataUrl,
+        uploadPath: `mirrorly-temp/try-on/${garment.merchantUid}`,
+        fileName: `${Date.now()}_${sanitizeFilename(garmentId)}.png`,
+      });
+      garmentTemp = await normalizeGarmentImage(garment);
+
       const resultUrl = await generateTryOnWithKie({
         garmentName: garment.name,
         garmentDescription: garment.description,
@@ -351,10 +393,13 @@ export const handleTryOnRequest = async (payload) => {
       };
     } catch (kieError) {
       // Kie basarisiz → rezerve edilen krediyi iade et (suistimal/hata bedava kredi yakmasin).
-      await refundMerchantCreditAtomic(garment.merchantUid, creditCost, garmentId).catch(() => {});
+      await refundMerchantCreditAtomic(garment.merchantUid, creditCost, garmentId).catch(() => {
+        console.error("Try-on: merchant credit refund failed");
+      });
+      if (Number(kieError.code) === 402) return providerUnavailable();
       throw kieError;
     } finally {
-      await garmentTemp.cleanup();
+      await garmentTemp?.cleanup();
     }
   } catch (error) {
     console.error("Try-on API Error:", error);
