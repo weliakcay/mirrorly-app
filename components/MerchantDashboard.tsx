@@ -39,6 +39,7 @@ import {
   saveMerchantProfile,
   updateGarmentInUserInventory,
 } from '../services/firebase';
+import MerchantPreview from './MerchantPreview';
 import LanguageSwitcher from './LanguageSwitcher';
 
 interface MerchantDashboardProps {
@@ -75,6 +76,7 @@ const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
+  const [preview, setPreview] = useState<Garment | null | undefined>();
   const [activeTab, setActiveTab] = useState<'inventory' | 'profile' | 'balance'>('inventory');
   const [itemEditorMode, setItemEditorMode] = useState<'create' | 'edit' | null>(null);
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
@@ -773,6 +775,14 @@ const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
 
         {activeTab === 'inventory' && (
           <>
+            <button type="button" onClick={() => setPreview(null)}
+              className="flex w-full items-center gap-3 rounded-xl bg-mirrorly-black px-4 py-3 mb-5 text-white text-left">
+              <Sparkles className="w-5 h-5 text-boutique-gold" />
+              <span className="flex-1"><strong className="block text-sm">Görselle dene</strong>
+                <span className="text-xs text-white/80">Ürünü kaydetmeden fotoğrafta gör</span></span>
+              <ChevronRight className="w-5 h-5" />
+            </button>
+            {preview !== undefined && <MerchantPreview item={preview} onClose={() => setPreview(undefined)} />}
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="font-sans font-medium text-mirrorly-black">{t('Envanter Listesi')}</h3>
@@ -920,6 +930,10 @@ const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                     <h4 className="font-serif text-mirrorly-black truncate text-lg">{item.name}</h4>
                     <p className="text-xs text-gray-400 truncate mb-1">{item.description}</p>
                     <span className="text-sm font-bold text-mirrorly-black">{formatPrice(item.price, merchantProfile.currency)}</span>
+                    <button type="button" onClick={event => { event.stopPropagation(); setPreview(item); }}
+                      className="mt-2 flex items-center gap-1.5 rounded-lg bg-mirrorly-cream px-2 py-2 text-xs font-semibold text-mirrorly-black">
+                      <Sparkles size={15} /> Üzerimde dene
+                    </button>
                   </div>
                   <div className="flex flex-col gap-2">
                     <button

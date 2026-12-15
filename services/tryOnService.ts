@@ -3,7 +3,7 @@ import { ProcessingResult } from "../types";
 const TRY_ON_MODE = String(import.meta.env.VITE_TRYON_MODE || "live").toLowerCase();
 const ENABLE_DEMO_TRYON_FALLBACK = TRY_ON_MODE === "demo";
 
-const resizeImage = (base64Str: string, maxWidth = 960): Promise<string> => {
+export const resizeImage = (base64Str: string, maxWidth = 960): Promise<string> => {
   return new Promise((resolve) => {
     const img = new Image();
     img.src = base64Str;

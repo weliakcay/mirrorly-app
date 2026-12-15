@@ -12,6 +12,12 @@ function imageBlob(data) {
 
 export async function tryFashn(person, garment) {
   if (!isPilot(garment.merchantUid, garment.id)) throw Error('Unsupported demo');
+  return runFashn(person, garment.imageUrl, categories.get(garment.id), 'flat-lay');
+}
+
+export async function runFashn(person, product, category, photoType) {
+  if (!['tops', 'bottoms', 'one-pieces'].includes(category) ||
+      !['model', 'flat-lay'].includes(photoType)) throw Error('Invalid options');
   const signal = AbortSignal.timeout(110000);
   async function request(path, options = {}) {
     const response = await fetch(base + path, { ...options, signal, redirect: 'error', cache: 'no-store' });
@@ -20,13 +26,13 @@ export async function tryFashn(person, garment) {
   }
   const form = new FormData();
   form.append('files', imageBlob(person), 'person.jpg');
-  form.append('files', imageBlob(garment.imageUrl), 'garment.jpg');
+  form.append('files', imageBlob(product), 'garment.jpg');
   const paths = await (await request('/upload', {method:'POST',body:form})).json();
   if (paths.length !== 2 || !paths.every(p => /^\/tmp\/gradio\/[a-f0-9]+\/[a-z]+\.jpg$/.test(p))) throw Error('Upload failed');
   const files = paths.map(path => ({path, meta:{_type:'gradio.FileData'}}));
   const {event_id} = await (await request('/call/try_on', {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({data:[...files,categories.get(garment.id),'flat-lay',30,1.5,42,true]}),
+    body:JSON.stringify({data:[...files,category,photoType,30,1.5,42,true]}),
   })).json();
   if (!/^[a-f0-9]{32}$/.test(event_id)) throw Error('Invalid task');
   const stream = await (await request('/call/try_on/' + event_id)).text();

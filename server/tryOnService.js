@@ -1,4 +1,4 @@
-import { isPilot, tryFashn } from "./fashn.js";
+import { isPilot, tryFashn, runFashn } from "./fashn.js";
 import { getAdminAuth, getAdminDb } from "./firebaseAdmin.js";
 import { hasTryOnBalance, generateTryOnWithKie, uploadBase64FileToKie } from "./kie.js";
 
@@ -198,8 +198,39 @@ const providerUnavailable = () => ({
   },
 });
 
+async function merchantPreview(payload) {
+  const fail = (status, message) => ({ status, body: { success: false, imageUrl: "", message } });
+  let uid;
+  try {
+    uid = (await getAdminAuth().verifyIdToken(payload.merchantToken)).uid;
+  } catch {
+    return fail(401, "Lütfen mağaza hesabınıza tekrar giriş yapın.");
+  }
+  const profile = await getMerchantPrivateProfile(uid);
+  if (!profile || (profile.status && profile.status !== "active")) {
+    return fail(403, "Bu işlem için aktif mağaza hesabı gerekiyor.");
+  }
+  const { person, product, category, photoType } = payload;
+  if (payload.fashnConsent !== true || !["tops", "bottoms", "one-pieces"].includes(category) ||
+      !["model", "flat-lay"].includes(photoType) ||
+      ![person, product].every(photo => typeof photo === "string" && photo.length <= 1800000 &&
+        /^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/]+=*$/.test(photo))) {
+    return fail(400, "İki görseli, ürün türünü ve aktarım onayını kontrol edin.");
+  }
+  if (!(await checkAndIncrementDailyCap("fashn", 10))) {
+    return fail(429, "Günlük 10 pilot denemesi kullanıldı. Lütfen yarın tekrar deneyin.");
+  }
+  try {
+    const imageUrl = await runFashn(person, product, category, photoType);
+    return { status: 200, body: { success: true, imageUrl, creditCost: 0 } };
+  } catch {
+    return fail(503, "Ücretsiz sunucu şu an görsel üretemedi. GPU kotası dolmuş olabilir. Mağaza kredisi harcanmadı.");
+  }
+}
+
 export const handleTryOnRequest = async (payload) => {
   try {
+    if (payload?.merchantPreview === true) return await merchantPreview(payload);
     const garmentId = payload?.garmentId?.trim();
     const userPhotoDataUrl = payload?.userPhotoDataUrl?.trim();
     const requestedCustomerUid = payload?.customerUid?.trim();
